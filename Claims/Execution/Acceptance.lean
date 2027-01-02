@@ -101,6 +101,57 @@ variable {valid : A → Prop} {observe : A → Input} {witness : A → Normalize
   {commitment : A → Digest F} {start stop : A → S × Bytes} {Glue : A → A → Prop}
   {image : Digest F} {pc : F} {boot : S} {halt : S → Prop}
 
+/-- First recover an actual finite path. The verifier only needs a
+per-shard ISA refinement. Output interpretation is a separate step. -/
+theorem accepted_path {start stop : A → S} (v : Check E) (check : A → Check E)
+    (trace : A → Trace E M S R) (step : S → R → S → Prop)
+    (H : HashWords F) (C : CompressPair F) (V : VerifyChild F W)
+    (n : Fin 249) (k : Digest F) (auth : Admission F)
+    (ver : VerifyChild F U) (sn : Fin 249) (sa : Admission F) (kind : ShrinkKind)
+    (cs : List (Child F W)) (flag : F) (r : Row F) (c : Child F U)
+    (count : auth.paths.length = cs.length) (single : sa.paths.length = 1)
+    (d : Nat) (groups : List (List A))
+    (shrinkSound : v.accepted → v.native →
+      shrinkProgram H C ver sn true k sa kind c v.proof.row)
+    (compressSound : ver c (observeChild sn c) →
+      compressProgram H C V n true k auth cs flag r c.row ∧
+      List.Forall₂ (Descent check valid observe H C V n k d) cs groups)
+    (normalize : ∀ x, valid x → Normalized H (observe x) (witness x) (commitment x))
+    (glued : groups.flatten.IsChain Glue)
+    (seam : ∀ x y, Normalize.exit (observe x) = entry (observe y) → Glue x y → stop x = start y)
+    (initial : ∀ x, valid x → (observe x).cpu = true →
+      (observe x).core 40 = (witness x).entry → (observe x).core 43 = 1 →
+      (summary v.proof.row).programKey = H (keyWords (commitment x) (witness x).entry) →
+      start x = boot ∧ commitment x = image ∧ (witness x).entry = pc)
+    (evaluated : v.rest.constraints v.proof → Lookups.Evaluated v.names v.extra v.proof)
+    (lowering : Lowering check valid trace step start stop)
+    (outside : ∀ x, valid x → (trace x).outside) (accepted : v.accepted) :
+    (∀ x ∈ groups.flatten, (check x).accepted ∧ (check x).native ∧ (trace x).bounds) ∧
+    v.native ∧
+    Statement (frontend (Certified check valid) observe) H kind flag c.row v.proof.row groups.flatten ∧
+    (summary v.proof.row).programKey = H (keyWords image pc) ∧
+    (summary v.proof.row).exitCode = 0 ∧
+    ∃ order y, valid y ∧ (observe y).core 41 = 0 ∧
+      Run step boot order (stop y) ∧ committed observe y = (summary v.proof.row).committed := by
+  have native := v.native_check evaluated accepted
+  have hs := shrinkSound accepted native
+  obtain ⟨hc, pairs⟩ := compressSound (hs.1.2 c List.mem_cons_self)
+  have forest := checked_forest hc pairs
+  have leaf := fun x (ok : Certified check valid x) =>
+    (check x).native_check (lowering.evaluated x ok.1) ok.2
+  have certified := fun x (ok : Certified check valid x) =>
+    (trace x).verified step (start x) (stop x)
+      (lowering.openings x ok.1 ok.2 (leaf x ok))
+      (lowering.fractions x ok.1 (leaf x ok)) (outside x ok.1) (lowering.instructions x ok.1)
+  obtain ⟨stmt, key, zero, order, y, certifiedY, lastPc, run, digest⟩ :=
+    execution_path step H C V n k auth ver sn sa kind cs flag r c.row c v.proof.row count
+      single hc hs rfl (fun _ => rfl) d groups.flatten forest (fun x ok => (certified x ok).1)
+      (fun x ok => normalize x ok.1) glued seam (fun x ok => initial x ok.1)
+  have all : ∀ x ∈ groups.flatten, Certified check valid x :=
+    (walk_path (E := entry ∘ observe) (X := Normalize.exit ∘ observe) (P := Certified check valid) stmt.execution).1
+  exact ⟨fun x hx => ⟨(all x hx).2, leaf x (all x hx), (certified x (all x hx)).2⟩,
+    native, stmt, key, zero, order, y, certifiedY.1, lastPc, run, digest⟩
+
 /-- Conditional execution from an accepted final child. Recursive soundness
 is a premise: `shrinkSound` at Shrink, `compressSound` (with `Descent`) at each
 Compress, and `normalize` at each Normalize invocation. `boot` and `image` are tied
@@ -142,31 +193,17 @@ theorem accepted_execution (v : Check E) (check : A → Check E)
     encode published = (summary v.proof.row).committed ∧
     ∃ rows t written, Run step boot rows t ∧ halt t ∧ Written step emit boot rows t written ∧
       encode written = encode published := by
-  have native := v.native_check evaluated accepted
-  have hs := shrinkSound accepted native
-  obtain ⟨hc, pairs⟩ := compressSound (hs.1.2 c List.mem_cons_self)
-  have forest := checked_forest hc pairs
-  have leaf := fun x (ok : Certified check valid x) =>
-    (check x).native_check (lowering.evaluated x ok.1) ok.2
-  have certified := fun x (ok : Certified check valid x) =>
-    (trace x).verified (Record step emit) (start x) (stop x)
-      (lowering.openings x ok.1 ok.2 (leaf x ok))
-      (lowering.fractions x ok.1 (leaf x ok)) (outside x ok.1) (lowering.instructions x ok.1)
-  have view : Interpretation (Certified check valid) observe witness commitment start stop image
-      pc (boot, []) (halt ∘ Prod.fst) (encode ∘ Prod.snd) :=
-    ⟨fun x ok => interp.initial x ok.1, fun x ok => interp.terminal x ok.1⟩
-  obtain ⟨stmt, key, zero, rows, t, run, halted, encoded⟩ :=
-    execution_root (Record step emit) H C V n k auth ver sn sa kind cs flag r c.row c v.proof.row count
-      single hc hs rfl (fun _ => rfl) d groups.flatten forest (fun x ok => (certified x ok).1)
-      (fun x ok => normalize x ok.1) glued seam view
-  have all : ∀ x ∈ groups.flatten, Certified check valid x :=
-    (walk_path (E := entry ∘ observe) (X := Normalize.exit ∘ observe) (P := Certified check valid) stmt.execution).1
+  obtain ⟨all, native, stmt, key, zero, rows, y, validY, pcY, run, digest⟩ :=
+    accepted_path v check trace (Record step emit) H C V n k auth ver sn sa kind cs flag r c
+      count single d groups shrinkSound compressSound normalize glued seam
+      (fun x ok cpu pc first _ => interp.initial x ok cpu pc first)
+      evaluated lowering outside accepted
+  obtain ⟨halted, encoded⟩ := interp.terminal y validY pcY
   obtain ⟨plain, bytes, history, endLog⟩ := recorded run
   have same : encode bytes = encode published := by
-    change t.2 = [] ++ bytes at endLog
+    change (stop y).2 = [] ++ bytes at endLog
     rw [← List.nil_append bytes, ← endLog]
-    exact encoded.trans values.symm
-  exact ⟨fun x hx => ⟨(all x hx).2, leaf x (all x hx), (certified x (all x hx)).2⟩,
-    native, stmt, key, zero, values, rows, t.1, bytes, plain, halted, history, same⟩
+    exact encoded.trans (digest.trans values.symm)
+  exact ⟨all, native, stmt, key, zero, values, rows, (stop y).1, bytes, plain, halted, history, same⟩
 
 end Formal.Execution

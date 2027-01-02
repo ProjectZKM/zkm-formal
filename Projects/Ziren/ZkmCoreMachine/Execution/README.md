@@ -194,3 +194,44 @@ The example uses neutral interactions and zero residuals. Hash, transcript,
 PCS and lowering interfaces are test doubles. Its purpose is joint
 satisfiability. Use `make proof` for the registry audit and run the staged
 command separately. Finite Trace comparisons are independent evidence.
+
+## Reconstructing the public stream
+
+The staged theorem [accepted_program](../../../../tests/Execution/Journal.lean)
+uses a plain ISA trace. The original `accepted_ziren` specialization remains
+available for applications that supply an explicit journal.
+
+1. [execution_path](../../../../Composition/Ziren/Execution/Root.lean) retains
+   the terminal leaf and its committed fields. [accepted_path](../../../../Claims/Execution/Acceptance.lean)
+   connects it to the verified Core leaves. The public application key is
+   checked against the requested program and ordered memory image. No premise
+   makes the key hash injective: `accepted_program` concludes either that some
+   valid leaf has a key preimage that differs from the program's and collides
+   with it under `H`, or the execution below, where the equal preimage yields
+   both the commitment and the entry PC.
+2. [Frontiers](../../../../tests/Execution/Boundary.lean) reconstructs the
+   non-PC state at each cut by folding architectural writes over the loaded
+   image. The first cut has an empty history. The Normalize edge identifies
+   the shard index and current PC. The delay slot needs a separate equality
+   of Core fields 176 and 175. These facts imply equality of the entire states.
+   The converse lemma `delay_required` checks the necessity of this extra link.
+3. `events_of_run` collects the syscall rows and their pre-states in order.
+   `writes_of_events` recovers the public stream without a journal transition
+   premise. `called` places each actual call in the checked receiver network.
+   For an initialized digest, `Commits` requires each of the eight arguments
+   to occur in this sequence and hash its preceding public bytes. Subsequent
+   calls must leave the stream unchanged. `events_sealed` combines these
+   witnesses with operand provenance and public-value routing.
+4. [plain_acceptance](../../../../tests/Execution/Halt.lean) instantiates this
+   path on the one-row HALT fixture. The guest controls reject a public write
+   with no COMMIT and a COMMIT followed by a public write.
+
+The effect history at each cut and its correspondence to concrete memory and
+register accesses remain external. So do correct image loading and commitment,
+the two delay-slot checks, local instruction inputs, receiver effects, guest
+hashing and COMMIT read routing. As in `accepted_execution`, the written
+stream is only shown to have the encoding of the published bytes. The guest contract is a
+condition on the actual call sequence. The proof does not derive the behavior
+of the guest runtime from its source. The cryptographic and recursive
+assumptions above apply unchanged. The pin retains the HALT and COMMIT
+conventions of Ziren `0d7c47d` at `bf38a7e`.

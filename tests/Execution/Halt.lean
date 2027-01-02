@@ -1,4 +1,4 @@
-import Successors
+import Journal
 import Experiment
 import Verifier
 import Singleton
@@ -81,34 +81,48 @@ def trace : Trace Composition.Ziren.F (List F) LoggedState MachineRow where
   clock := timestamp
   rep := fun s m => Represents inv s.1 m ∧ s.2 = []
 
-theorem hardware : Nonempty (Hardware p env [shard] program regs trace (boot, []) (stop, [])) := by
-  refine ⟨{
-    pv := pv
+def plainTrace : Trace Composition.Ziren.F (List F) Isa.State MachineRow where
+  test := test
+  point := coins
+  alphabet := 2
+  bus := bus
+  decode := fun i => if i = 0 then initial pv else final pv
+  seed := seed
+  rows := [.inr halt]
+  first := initial pv
+  last := final pv
+  receive := receive
+  send := send
+  sends := rfl
+  receives := rfl
+  clock := timestamp
+  rep := Represents inv
+
+def tape (cut : F) : List Update :=
+  if cut = 1 then [] else [.reg 2 0]
+
+theorem front : Frontiers boot tape input boot stop :=
+  ⟨(shard_boundary _ _).1.mpr ⟨rfl, rfl⟩,
+   (shard_boundary _ _).2.mpr ⟨rfl, rfl⟩, rfl, rfl⟩
+
+def plain : Plain p env [shard] program regs input plainTrace boot stop := by
+  refine {
     inv := inv
     xs := []
     init := []
     history := by simp [Lib.Memory.Supplies]
-    net := net
     effects := by intros; trivial
-    journal := fun _ => []
     representation := rfl
-    advance := ?_
     reads := rfl
     writes := rfl
     first := rfl
     last := rfl
     time := rfl
     grows := ?_
-    boot := ⟨⟨(shard_boundary _ _).1.mpr ⟨rfl, rfl⟩, rfl⟩, rfl⟩
-    extract := fun _ h => Prod.ext h.2 rfl
+    boot := rfl
+    extract := fun _ h => h.2
     inputs := ?_
-    preserve := ?_ }⟩
-  · intro r hr s hs
-    have eq : r = .inr halt := List.mem_singleton.mp hr
-    subst r
-    have eq : s = boot := hs.2
-    subst s
-    rfl
+    preserve := ?_ }
   · intro r hr
     have eq : r = .inr halt := List.mem_singleton.mp hr
     subst r
@@ -133,6 +147,35 @@ theorem hardware : Nonempty (Hardware p env [shard] program regs trace (boot, []
       subst result
       rfl
 
+theorem hardware : Nonempty (Hardware p env [shard] program regs trace (boot, []) (stop, [])) := by
+  refine ⟨{
+    pv := pv
+    inv := inv
+    xs := []
+    init := []
+    history := by simp [Lib.Memory.Supplies]
+    net := net
+    effects := by intros; trivial
+    journal := fun _ => []
+    representation := rfl
+    advance := ?_
+    reads := rfl
+    writes := rfl
+    first := rfl
+    last := rfl
+    time := rfl
+    grows := plain.grows
+    boot := ⟨⟨(shard_boundary _ _).1.mpr ⟨rfl, rfl⟩, rfl⟩, rfl⟩
+    extract := fun _ h => Prod.ext h.2 rfl
+    inputs := plain.inputs
+    preserve := plain.preserve }⟩
+  · intro r hr s hs
+    have eq : r = .inr halt := List.mem_singleton.mp hr
+    subst r
+    have eq : s = boot := hs.2
+    subst s
+    rfl
+
 -- The encoding distinguishes the empty output from every nonempty list.
 def digestOf (bs : Bytes) : Fin 32 → Composition.Ziren.F :=
   if bs = [] then 0 else 1
@@ -155,6 +198,37 @@ theorem write_controls :
   exact one_ne_zero (congrFun eq 0)
 
 #print axioms ZirenDet.Sample.write_controls
+
+/-- A nonempty public write without COMMIT cannot use the empty-stream
+case. A COMMIT after the final public write must come from this list.
+The synthetic rows test the guest predicate alone. -/
+theorem missing_commit :
+    ¬ Guest digestOf [(halt, writing 2 3)] ∧
+    ¬ Guest digestOf [(halt, writing 16 3), (halt, writing 4004 3)] := by
+  constructor
+  · rintro (⟨h, _⟩ | commits)
+    · exact absurd (show ([0x22,0x33] : Bytes) = [] from h) (List.cons_ne_nil _ _)
+    obtain ⟨pre, c, post, eq, _, call, _⟩ := commits 0
+    have m : c ∈ [(halt, writing 2 3)] := eq.symm ▸ List.mem_append_right pre List.mem_cons_self
+    have e := List.mem_singleton.mp m
+    subst c
+    exact absurd call (by decide)
+  · rintro (⟨h, _⟩ | commits)
+    · exact absurd (show ([0x22,0x33] : Bytes) = [] from h) (List.cons_ne_nil _ _)
+    obtain ⟨pre, c, post, eq, late, call, _⟩ := commits 0
+    cases pre with
+    | nil =>
+      have e := (List.cons.inj eq).2
+      rw [← e] at late
+      exact absurd (show ([0x22,0x33] : Bytes) = [] from late) (List.cons_ne_nil _ _)
+    | cons _ tail =>
+      have e := (List.cons.inj eq).2
+      have m : c ∈ [(halt, writing 4004 3)] := e.symm ▸ List.mem_append_right tail List.mem_cons_self
+      have hc := List.mem_singleton.mp m
+      subst c
+      exact absurd call (by decide)
+
+#print axioms ZirenDet.Sample.missing_commit
 
 theorem acceptance :
     Nonempty (Hardware p env [shard] program regs trace (boot, []) (stop, [])) ∧
@@ -201,5 +275,62 @@ theorem acceptance :
   exact absurd done (by decide)
 
 #print axioms ZirenDet.Sample.acceptance
+
+private theorem no_public_calls {rs t cs}
+    (log : Events (Legal p env (gather [shard]) regs) boot rs t cs) :
+    stream cs = [] ∧ ∀ c ∈ cs, c.2.reg 2 ≠ 16 := by
+  have atBoot (c) (hc : c ∈ cs) : c = (halt, boot) :=
+    List.mem_singleton.mp (called log c hc)
+  constructor
+  · apply List.flatMap_eq_nil_iff.mpr
+    intro c hc
+    rw [atBoot c hc]
+    rfl
+  · intro c hc
+    rw [atBoot c hc]
+    decide
+
+/-- The plain trace has no place to supply a write log. Both the ordered
+call sequence and the empty stream follow from the same nonempty path. -/
+theorem plain_acceptance :
+    ∃ order t, Lib.StateMachine.Run (Legal p env (gather [shard]) regs) boot order t ∧
+      order ≠ [] ∧ t.pc = 0 ∧ Written (Legal p env (gather [shard]) regs) publicWrite boot order t [] ∧
+      (zkm_recursion_circuit.machine.summary row).exitCode = 0 := by
+  have full := accepted_program
+    (valid := fun _ : Unit => True) (observe := fun _ => input)
+    (witness := fun _ => wit) (commitment := fun _ => 0)
+    (start := fun _ => boot) (stop := fun _ => stop)
+    p [] (fun _ _ => 0) env [shard] regs program (verifier row) (fun _ => verifier row)
+    (fun _ => plainTrace) hash pair verify 0 0 auth verify 0 auth .native
+    [child] 1 row child rfl rfl 0 [[()]]
+    (fun _ _ => shrunk)
+    (fun _ => ⟨compressed, .cons (fun _ => ⟨(), rfl, ⟨trivial, accepts row⟩, projects⟩) .nil⟩)
+    (fun _ _ => normalized) tape rfl (fun _ => front) (by simp)
+    (fun _ _ _ _ => rfl) (by decide) (by funext i; fin_cases i <;> rfl)
+    net digestOf []
+    (fun _ _ _ log _ => Or.inl ⟨(no_public_calls log).1, rfl, (no_public_calls log).2⟩)
+    (by
+      intro _ _ _ _ _ log
+      exact ⟨fun c hc eq => absurd eq ((no_public_calls log).2 c hc),
+        fun _ => by funext i; fin_cases i <;> rfl⟩)
+    (by funext i; fin_cases i <;> rfl)
+    (fun _ => evaluated row) (fun _ _ _ => evaluated row)
+    (fun _ _ _ _ => passed) (fun _ _ _ _ => balanced)
+    (fun _ _ _ => plain) (fun _ _ => good) (accepts row)
+  rcases full with ⟨_, _, _, ne⟩ | ⟨_, _, _, _, code, _, order, t, w, run, done, history, same⟩
+  · exact (ne rfl).elim
+  -- The test digest separates the empty stream from every other one.
+  have empty : w = [] := by
+    by_contra ne
+    have h := congrFun same 0
+    simp [digestOf, ne] at h
+  subst empty
+  refine ⟨order, t, run, ?_, done, history, code⟩
+  intro emptyOrder
+  subst order
+  cases run
+  exact absurd done (by decide)
+
+#print axioms ZirenDet.Sample.plain_acceptance
 end
 end ZirenDet.Sample

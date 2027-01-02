@@ -95,8 +95,21 @@ def successors(stage, rows):
             shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
         subprocess.run(["lean", "-o", f"{module}.olean", f"{module}.lean"],
                        cwd=stage, env=env, check=True)
+    for module, names in (
+        ("Boundary", {"ZirenDet.Receivers." + name for name in
+                      ("plain_refines", "link_frames", "delay_required", "boot_frame", "terminal_pc")} |
+         {"Formal.Execution.accepted_path", "Composition.Ziren.Execution.execution_path"}),
+        ("Journal", {"ZirenDet.Receivers." + name for name in
+                     ("events_of_run", "writes_of_events", "called", "events_sealed")} |
+         {"ZirenDet.accepted_program"}),
+    ):
+        shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
+        audit(stage, env, f"{module}.lean", names)
+        subprocess.run(["lean", "-o", f"{module}.olean", f"{module}.lean"],
+                       cwd=stage, env=env, check=True)
     audit(stage, env, ROOT / "tests/Execution/Halt.lean",
-          {"ZirenDet.Sample.acceptance", "ZirenDet.Sample.write_controls"})
+          {"ZirenDet.Sample.acceptance", "ZirenDet.Sample.write_controls",
+           "ZirenDet.Sample.plain_acceptance", "ZirenDet.Sample.missing_commit"})
 
 
 if __name__ == "__main__":

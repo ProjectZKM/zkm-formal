@@ -443,3 +443,4 @@ import Claims
 #print axioms Formal.Execution.descend
 #print axioms Formal.Execution.recorded
 #print axioms Formal.Execution.accepted_execution
+#print axioms Formal.Execution.accepted_path
