@@ -110,7 +110,7 @@ def successors(stage, rows):
     expected.add("ZirenDet.accepted_ziren")
     audit(stage, env, path, expected)
     # Build the checked statements as ordinary Lean modules. The last audit
-    # follows their proof dependencies all the way through the HALT example.
+    # follows their proof dependencies all the way through the two nonempty examples.
     for module in ("Experiment", "Verifier", "Singleton", "Successors"):
         if module != "Successors":
             shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
@@ -127,15 +127,21 @@ def successors(stage, rows):
                   ("active_endpoints", "resume_joint", "resume_boot", "resume_refines")}),
         ("Runtime", {"ZirenDet.Receivers.halt_last", "ZirenDet.accepted_runtime"} |
          {"ZirenDet.Receivers.Suffix." + name for name in ("length", "quiet", "checked")}),
+        ("Halt", {"ZirenDet.Sample." + name for name in (
+            "acceptance", "write_controls", "plain_acceptance", "missing_commit", "runtime_controls")}),
     ):
         shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
         audit(stage, env, f"{module}.lean", names)
         subprocess.run(["lean", "-o", f"{module}.olean", f"{module}.lean"],
                        cwd=stage, env=env, check=True)
-    audit(stage, env, ROOT / "tests/Execution/Halt.lean",
-          {"ZirenDet.Sample.acceptance", "ZirenDet.Sample.write_controls",
-           "ZirenDet.Sample.plain_acceptance", "ZirenDet.Sample.missing_commit",
-           "ZirenDet.Sample.runtime_controls"})
+    audit(stage, env, ROOT / "tests/Execution/Guest.lean", {
+        "ZirenDet.GuestExample." + name for name in (
+            "stepCheck_all", "finish_check", "decoded", "call_air", "call_reads", "alu_air",
+            "safe", "bus_ok", "count_accesses", "checked", "supplied", "value_at",
+            "accepted_call", "network", "inputs", "determined", "change_ok", "front",
+            "norm", "projection", "identified", "reads", "reject_changes", "binding", "acceptance",
+        )
+    })
 
 
 if __name__ == "__main__":
