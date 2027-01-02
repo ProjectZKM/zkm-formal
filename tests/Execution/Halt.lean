@@ -182,15 +182,16 @@ theorem acceptance :
       refine ⟨rfl, Or.inl ⟨rfl, rfl, ?_⟩⟩
       funext i; fin_cases i <;> rfl)
     (by funext i; fin_cases i <;> rfl)
-    (by
-      intro a eq
-      by_contra ne
-      have h := congrFun eq 0
-      simp [digestOf, ne] at h)
     (fun _ => evaluated row) (fun _ _ _ => evaluated row)
     (fun _ _ _ _ => passed) (fun _ _ _ _ => balanced)
     (fun _ _ _ => hw) (fun _ _ => good) (accepts row)
-  obtain ⟨leaves, _, _, _, code, output, order, t, run, done, history⟩ := full
+  obtain ⟨leaves, _, _, _, code, output, order, t, w, run, done, history, same⟩ := full
+  -- The test digest separates the empty stream from every other one.
+  have empty : w = [] := by
+    by_contra ne
+    have h := congrFun same 0
+    simp [digestOf, ne] at h
+  subst empty
   have leaf := leaves () (by simp)
   refine ⟨⟨hw⟩, checked.2, List.cons_ne_nil _ _, leaf.1, leaf.2.1,
     order, t, run, ?_, done, history, code, output⟩
