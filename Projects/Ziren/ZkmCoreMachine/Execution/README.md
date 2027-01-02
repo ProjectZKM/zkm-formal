@@ -3,7 +3,7 @@
 From a prepared checkout with the pinned VM sources, run
 
 ```sh
-lake build +Composition.Ziren.Execution.Root +Claims.Memory +Lib.ReadView +Projects.Ziren.ZkmCoreMachine.Balance.Proofs +Lib.Chain +Lib.StateMachine
+lake build +Claims.Execution.Acceptance +Claims.Memory +Lib.ReadView +Projects.Ziren.ZkmCoreMachine.Balance.Proofs +Lib.Chain +Lib.StateMachine
 lake env python3 Projects/Ziren/ZkmCoreMachine/Execution/replay.py
 ```
 
@@ -105,12 +105,80 @@ CPU-free fragments need a run as well, possibly the empty run.
 `Formal.normalized_chain_root` (and hence `Formal.normalized_tree`) at arbitrary
 tree depth. Its machine concatenates row lists through equal states.
 The first-shard and leaf-membership facts come from the tree. The application
-key and 32 committed fields survive Shrink by two list cancellations.
-The terminal core observation is pinned to the last fragment of that same run.
+key, 32 committed fields and zero exit code survive Shrink by list cancellation.
+The terminal Core observation belongs to the last fragment of that run.
 
-The caller still binds the image and entry PC to an initial state, relates
-the last core observation to the terminal state and output encoder, and
-provides the Normalize and recursion evidence, full-state seam agreement
-and digest binding. The 32 fields are the commitment to public values. A
-separate relation to plaintext output and a binding premise are required
-to infer plaintext equality.
+## Verifier acceptance
+
+[accepted_execution](../../../../Claims/Execution/Acceptance.lean) is conditional on
+**recursive soundness**. [Descent](../../../../Claims/Execution/Descent.lean) consumes
+the check of each exact child, including its transcript. It pairs children and
+leaf groups in order. Shrink verifies the same row produced by the outer Compress.
+The theorem derives acceptance and native LogUp for every Core leaf in the
+flattened list. No assumption transfers the root's fractions to a Core shard.
+
+| Interface | Derived result | Remaining obligation |
+| --- | --- | --- |
+| Root | The accepted final child satisfies native LogUp. | Bind the actual outer verifier, trusted keys, transcript, evaluated lookups and openings to this child. |
+| Recursion | Use the Shrink child check, then each Compress child check down to the Normalize leaves. | Recursive soundness at each call. The verified child must justify the corresponding program constraints. A verified Normalize call must justify its projection and its own Core proof. Supply Normalize assertions and key correspondence. |
+| Shard | Each accepted Core proof gives its own native LogUp. Its fixed experiment has the shard bound. | Leaf evaluation, WHIR and PCS soundness, jagged openings, AIR correspondence, reconstruction, degree and sum identities. |
+| State bus | Each leaf's native fractions feed its own signed bus. The bus bound gives a permutation outside the bad set. Mapping the finite wire alphabet back to State tuples preserves this permutation. | Fraction and challenge linkage, distinct wire encodings, counts below the characteristic and other buses. |
+| Machine | The staged theorem starts at `Isa.initState p.code memory` with both PCs, zero GPRs, HI and LO, the loaded memory and a clear trap flag. It constructs instruction and syscall successors. | Authentication of `programCommitment p memory`, instruction lowering, memory history, receiver effects, Layered Keccak, invariant preservation, CPU-free fragments and full-state seam agreement. |
+| Output | The journal starts empty. `recorded` projects the ordered run and concatenates actual writes. `seal_eq` uses `commit_row` and canonical byte limbs to recover all 32 digest fields. The public exit code is zero. | Local journal updates, successful in-range buffers, guest hashing of those bytes, provenance of the eight COMMIT arguments and binding at the published digest. The uninitialised case requires an empty stream and zero digests. |
+
+### Premises of `accepted_execution`
+
+Each premise of the theorem, with the claim on this base that removes it, or "open".
+
+| Premise | Meaning | Removed by |
+| --- | --- | --- |
+| `shrinkSound` | Recursive soundness of Shrink: an accepted, native final child satisfies the Shrink program. | open |
+| `compressSound` | Recursive soundness of the outer Compress, and `Descent` for each of its children down to the Normalize leaves. | open |
+| `normalize` | Each valid leaf is a correct Normalize invocation. | open |
+| `count`, `single` | Admission path counts of Compress and Shrink. | open (fixed by the program shape) |
+| `glued`, `seam` | Consecutive leaves meet at equal full states. | open |
+| `interp` | The first Core shard starts at `boot` with commitment `image` and entry `pc`; a shard with exit flag zero halts and its state encodes the committed words. | open; `image` is not yet proved to be `programCommitment p memory` |
+| `values`, `outputBinding` | The published bytes encode to the committed words, and the encoding is injective at them. | open |
+| `evaluated` | The lookup leaves of the final child are evaluated correctly. | open; `Formal.child_evaluated` (PR #241) gives it when the final child's proof is the witness of a compiled recursion program, which is not wired here |
+| `lowering.evaluated` | The same for each Core leaf `check x`. | open |
+| `lowering.openings` | PCS, WHIR and jagged openings of each leaf give an accepting shard experiment. | open |
+| `lowering.fractions` | Correct shard fractions feed the leaf's State bus. | open |
+| `lowering.instructions` | Each row of a correct leaf refines one machine step from its represented pre-state. | open; the staged specialization in [Join.lean](../../../../tests/Execution/Join.lean) proves it for the checked rows from named memory and receiver premises |
+| `outside` | Each leaf's challenges avoid both exceptional sets. | open (probabilistic; the set sizes are bounded by `Test.guarantee` and `Bus.guarantee`) |
+| `accepted` | The final child is accepted. | hypothesis of the statement |
+
+Derived, not assumed: native LogUp of the final child and of every leaf
+(`Check.native_check` on each `check x`), acceptance of every leaf, the
+program key `H (keyWords image pc)`, zero exit code, and a run from `boot`
+to a halting state that writes exactly the published bytes.
+
+Answers to the review of #212:
+
+1. Recursive soundness is the pair of premises `shrinkSound` and `compressSound`, named in the doc comment of `accepted_execution`, in its entry in `claims.toml` and in the table above.
+2. Every leaf has its own check `check x : Check E`; the theorem applies `Check.native_check` to each leaf, so native LogUp of the root is never transferred, and "acceptance of the root gives acceptance of each `check x`" is exactly `compressSound` with `Descent`.
+3. `boot` and `image` are parameters tied to the first shard by the premise `interp.initial`; the staged instance sets `boot` to `Isa.initState p.code memory` (both PCs, zero registers, HI and LO, the loaded memory, clear trap flag), and that `image` is the commitment of `p` remains a named open premise.
+4. [Halt.lean](../../../../tests/Execution/Halt.lean) instantiates all premises at once with one real HALT row (see below); a nonempty program follows in a later step.
+
+The staged [specialization](../../../../tests/Execution/Join.lean) reads the pre-state
+registers and memory for WRITE (2) and SYS_WRITE (4004), restricted to file
+descriptor 3. See the pinned executor's [write.rs](https://github.com/ProjectZKM/Ziren/blob/0d7c47dcfb833e0b526dcb24a2374244f17e2d16/crates/core/executor/src/syscalls/write.rs)
+and [syswrite.rs](https://github.com/ProjectZKM/Ziren/blob/0d7c47dcfb833e0b526dcb24a2374244f17e2d16/crates/core/executor/src/syscalls/precompiles/sys_linux/syswrite.rs).
+The guest hasher must cover the specific write paths used by the program.
+
+Both exceptional sets must be avoided on each leaf. Their cardinalities
+apply separately to fixed experiments. No independence, tree-wide probability,
+Fiat–Shamir or production security claim follows from these bounds.
+
+## Non-vacuity regression
+
+The replay command above instantiates the complete theorem in
+[Halt.lean](../../../../tests/Execution/Halt.lean). One real HALT row with
+zero exit code, fetched at 4194304, runs from a boot image with empty data.
+The proof checks the generated row, receiver network, two-element bus,
+GKR and zerocheck experiments, ordinary child equations, Normalize, Compress
+and Shrink together. The instruction order is provably nonempty. Separate
+controls exercise byte order, both write calls and the descriptor filter.
+The example uses neutral interactions and zero residuals. Hash, transcript,
+PCS and lowering interfaces are test doubles. Its purpose is joint
+satisfiability. Use `make proof` for the registry audit and run the staged
+command separately. Finite Trace comparisons are independent evidence.

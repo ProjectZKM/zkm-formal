@@ -1,6 +1,7 @@
 """Check the execution adapters with freshly regenerated machine relations."""
 import os
 import shutil
+import subprocess
 from pathlib import Path
 import runpy
 import sys
@@ -51,7 +52,7 @@ def combine(step, receivers, syscall):
     """Rebuild the required receiver imports in the Step environment."""
     target = Path("Projects/Ziren/ZkmCoreMachine/Receivers/Compose")
     missing = []
-    for module in syscall.closure(receivers, [target]):
+    for module in syscall.closure(receivers, [target, target.parent.parent / "Syscall/Examples"]):
         src, dest = (d / f"{module}.lean" for d in (receivers, step))
         if dest.exists():
             if src.read_bytes() != dest.read_bytes():
@@ -81,10 +82,21 @@ def successors(stage, rows):
     expected = {"ZirenDet.Step." + name for name in names}
     expected.update("ZirenDet.Receivers." + n for n in ("receiver_sound", "response", "finish_at", "mixed_shard"))
     env = dict(os.environ, LEAN_PATH=os.pathsep.join((str(stage), os.environ["LEAN_PATH"])))
-    expected.add("ZirenDet.Receivers.checked_fragment")
+    expected.update("ZirenDet.Receivers." + n for n in
+                    ("checked_fragment", "mixed_next", "hardware_refines", "seal_eq"))
     expected.update("Composition.Ziren.Execution." + n for n in
                     ("fragment", "published_fields", "execution_root"))
+    expected.add("ZirenDet.accepted_ziren")
     audit(stage, env, path, expected)
+    # Build the checked statements as ordinary Lean modules. The last audit
+    # follows their proof dependencies all the way through the HALT example.
+    for module in ("Experiment", "Verifier", "Singleton", "Successors"):
+        if module != "Successors":
+            shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
+        subprocess.run(["lean", "-o", f"{module}.olean", f"{module}.lean"],
+                       cwd=stage, env=env, check=True)
+    audit(stage, env, ROOT / "tests/Execution/Halt.lean",
+          {"ZirenDet.Sample.acceptance", "ZirenDet.Sample.write_controls"})
 
 
 if __name__ == "__main__":

@@ -2,6 +2,13 @@
 
 Ziren Formal uses Lean 4 and [Plonky3-lean](https://github.com/Plonky3/Plonky3-lean) to verify Rust implementations against mathematical specifications. The long-term goal is to relate verifier acceptance to a valid execution of the specified program with the claimed public values.
 
+[Ziren execution](Projects/Ziren/ZkmCoreMachine/Execution/README.md) connects a verified
+root to an ordered ISA and syscall execution with the published bytes and zero
+public exit code. The [theorem](Claims/Execution/Acceptance.lean) assumes recursive
+soundness at Shrink, Compress and Normalize, per-leaf verifier and AIR correspondence,
+challenge exclusions, state and journal consistency, program authentication and
+guest hash binding. The staged replay checks a nonempty HALT instance.
+
 [Roadmap](#module-boundaries-and-roadmap) · [Verified claims](STATUS.md) · [Trust assumptions](TRUST.md) · [Reproduction](#reproduction)
 
 ## End-to-end bridge verification
