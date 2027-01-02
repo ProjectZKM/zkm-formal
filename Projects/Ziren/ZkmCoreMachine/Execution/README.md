@@ -161,8 +161,8 @@ Answers to the review of #212:
 
 The staged [specialization](../../../../tests/Execution/Join.lean) reads the pre-state
 registers and memory for WRITE (2) and SYS_WRITE (4004), restricted to file
-descriptor 3. See the pinned executor's [write.rs](https://github.com/ProjectZKM/Ziren/blob/0d7c47dcfb833e0b526dcb24a2374244f17e2d16/crates/core/executor/src/syscalls/write.rs)
-and [syswrite.rs](https://github.com/ProjectZKM/Ziren/blob/0d7c47dcfb833e0b526dcb24a2374244f17e2d16/crates/core/executor/src/syscalls/precompiles/sys_linux/syswrite.rs).
+descriptor 3. See the pinned executor's [write.rs](https://github.com/ProjectZKM/Ziren/blob/bf38a7e3c4427674ecac294372bd715228900a91/crates/core/executor/src/syscalls/write.rs)
+and [syswrite.rs](https://github.com/ProjectZKM/Ziren/blob/bf38a7e3c4427674ecac294372bd715228900a91/crates/core/executor/src/syscalls/precompiles/sys_linux/syswrite.rs).
 The guest hasher must cover the specific write paths used by the program.
 
 Both exceptional sets must be avoided on each leaf. Their cardinalities
