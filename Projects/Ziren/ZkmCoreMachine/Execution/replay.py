@@ -1,4 +1,5 @@
 """Check the execution adapters with freshly regenerated machine relations."""
+from hashlib import sha256
 import os
 import shutil
 import subprocess
@@ -12,12 +13,31 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from vm import ROOT, audit
+from sources import PINS, require
+
+# Manual ABI model in tests/Execution/Runtime.lean. The existing Syscall
+# checker separately pins halt.rs and commit.rs on the executor side.
+ENTRYPOINT = {
+    "lib.rs": "83bdfcbc3b35b7fe36e636039dd09ea70c21e9f39a49451eddeb55b7791dd530",
+    "syscalls/mod.rs": "b5ab4da844ec66e012128f2e2f691b95b7612afd3dd7087f06ebda04d3faa35f",
+    "syscalls/halt.rs": "c58b43dff2db7f91384b048e00152fcc178ada189e299fe5ac8f47ecdc5e13c6",
+}
 
 PROOFS = {
     "Memory": ("Bus", {"ZirenDet.Bridge.Memory." + n for n in ("sent_origin", "supplies_reads")}),
     "Step": ("Operands", {"ZirenDet.Step.register_reads", "ZirenDet.Step.word_reads"}),
     "Receivers": ("Linux", {"ZirenDet.Receivers.linux_reads"}),
 }
+
+
+def runtime_sources(stage):
+    """Compare the reviewed guest interface against Step's verified archive."""
+    repo = stage / ("Ziren-" + PINS["ProjectZKM/Ziren"]["rev"])
+    for name, expected in ENTRYPOINT.items():
+        source = repo / "crates/zkvm/entrypoint/src" / name
+        require(sha256(source.read_bytes()).hexdigest() == expected,
+                f"Review the syscall_halt model against {source.relative_to(repo)}")
+    print("PASS reviewed syscall_halt sources, loop sizes and call numbers")
 
 
 def adapter(component, stage):
@@ -44,6 +64,7 @@ def main():
             runner["check"](stage, *([] if component == "Memory" else [False]))
             adapter(component, stage)
         step = stages["Step"]
+        runtime_sources(step)
         combine(step, stages["Receivers"], runners["Receivers"]["syscall"])
         successors(step, runners["Step"]["ROWS"])
 
@@ -102,6 +123,10 @@ def successors(stage, rows):
         ("Journal", {"ZirenDet.Receivers." + name for name in
                      ("events_of_run", "writes_of_events", "called", "events_sealed")} |
          {"ZirenDet.accepted_program"}),
+        ("Idle", {"ZirenDet.Receivers." + name for name in
+                  ("active_endpoints", "resume_joint", "resume_boot", "resume_refines")}),
+        ("Runtime", {"ZirenDet.Receivers.halt_last", "ZirenDet.accepted_runtime"} |
+         {"ZirenDet.Receivers.Suffix." + name for name in ("length", "quiet", "checked")}),
     ):
         shutil.copyfile(ROOT / f"tests/Execution/{module}.lean", stage / f"{module}.lean")
         audit(stage, env, f"{module}.lean", names)
@@ -109,7 +134,8 @@ def successors(stage, rows):
                        cwd=stage, env=env, check=True)
     audit(stage, env, ROOT / "tests/Execution/Halt.lean",
           {"ZirenDet.Sample.acceptance", "ZirenDet.Sample.write_controls",
-           "ZirenDet.Sample.plain_acceptance", "ZirenDet.Sample.missing_commit"})
+           "ZirenDet.Sample.plain_acceptance", "ZirenDet.Sample.missing_commit",
+           "ZirenDet.Sample.runtime_controls"})
 
 
 if __name__ == "__main__":
