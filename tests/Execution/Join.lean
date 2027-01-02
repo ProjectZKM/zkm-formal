@@ -207,7 +207,6 @@ theorem accepted_ziren {A E W U : Type} [Field E] [Fintype E] [DecidableEq E]
     (terminal : ∀ y, valid y → (observe y).core 41 = 0 →
       (stop y).1.pc = 0 ∧ Sealed T (gather shards) (observe y) (stop y).2 encode)
     (values : encode published = (summary v.proof.row).committed)
-    (outputBinding : ∀ a, encode a = encode published → a = published)
     (evaluated : v.rest.constraints v.proof → Lookups.Evaluated v.names v.extra v.proof)
     (leafEvaluated : ∀ x, valid x → (check x).rest.constraints (check x).proof →
       Lookups.Evaluated (check x).names (check x).extra (check x).proof)
@@ -223,9 +222,9 @@ theorem accepted_ziren {A E W U : Type} [Field E] [Fintype E] [DecidableEq E]
     (summary v.proof.row).programKey = H (keyWords (programCommitment p memory) p.code.toNat) ∧
     (summary v.proof.row).exitCode = 0 ∧
     encode published = (summary v.proof.row).committed ∧
-    ∃ order t, Run (Legal p env (gather shards) regs) (Isa.initState p.code memory) order t ∧
+    ∃ order t written, Run (Legal p env (gather shards) regs) (Isa.initState p.code memory) order t ∧
       t.pc = 0 ∧ Written (Legal p env (gather shards) regs) publicWrite
-        (Isa.initState p.code memory) order t published := by
+        (Isa.initState p.code memory) order t written ∧ encode written = encode published := by
   have interp : Interpretation valid observe witness commitment start stop image
       (p.code.toNat : Composition.Ziren.F) (Isa.initState p.code memory, [])
       ((fun t : Isa.State => t.pc = 0) ∘ Prod.fst) (encode ∘ Prod.snd) :=
@@ -234,7 +233,7 @@ theorem accepted_ziren {A E W U : Type} [Field E] [Fintype E] [DecidableEq E]
   exact accepted_execution (halt := fun t : Isa.State => t.pc = 0)
     v check trace (Legal p env (gather shards) regs) publicWrite
     H C V n k auth ver sn sa kind cs flag r c count single d groups shrinkSound
-    compressSound normalize glued seam encode published interp values outputBinding evaluated
+    compressSound normalize glued seam encode published interp values evaluated
     ⟨leafEvaluated, openings, fractions, fun x h ok => hardware_refines (rows x h ok)⟩ outside accepted
 
 #print axioms ZirenDet.accepted_ziren

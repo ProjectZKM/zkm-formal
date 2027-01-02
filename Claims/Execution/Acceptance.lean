@@ -108,7 +108,9 @@ to the first shard only by `interp`; that `image` commits to the program is not
 proved here. The full premise list is in the Execution README. We derive
 acceptance and native LogUp for every Core leaf using the actual ordered child
 checks. Transcript, keys, PCS, constraint lowering, exceptional-set avoidance,
-machine interpretation and output binding are independent premises. -/
+and machine interpretation are independent premises. No premise says that `encode`
+is injective: the run writes bytes `written` with the same encoding as `published`,
+so either they are the published bytes or the two collide under `encode`. -/
 theorem accepted_execution (v : Check E) (check : A → Check E)
     (trace : A → Trace E M (S × Bytes) R) (step : S → R → S → Prop) (emit : S → R → Bytes)
     (H : HashWords F) (C : CompressPair F) (V : VerifyChild F W)
@@ -129,7 +131,6 @@ theorem accepted_execution (v : Check E) (check : A → Check E)
     (interp : Interpretation valid observe witness commitment start stop image pc (boot, [])
       (halt ∘ Prod.fst) (encode ∘ Prod.snd))
     (values : encode published = (summary v.proof.row).committed)
-    (outputBinding : ∀ a, encode a = encode published → a = published)
     (evaluated : v.rest.constraints v.proof → Lookups.Evaluated v.names v.extra v.proof)
     (lowering : Lowering check valid trace (Record step emit) start stop)
     (outside : ∀ x, valid x → (trace x).outside) (accepted : v.accepted) :
@@ -139,7 +140,8 @@ theorem accepted_execution (v : Check E) (check : A → Check E)
     (summary v.proof.row).programKey = H (keyWords image pc) ∧
     (summary v.proof.row).exitCode = 0 ∧
     encode published = (summary v.proof.row).committed ∧
-    ∃ rows t, Run step boot rows t ∧ halt t ∧ Written step emit boot rows t published := by
+    ∃ rows t written, Run step boot rows t ∧ halt t ∧ Written step emit boot rows t written ∧
+      encode written = encode published := by
   have native := v.native_check evaluated accepted
   have hs := shrinkSound accepted native
   obtain ⟨hc, pairs⟩ := compressSound (hs.1.2 c List.mem_cons_self)
@@ -160,11 +162,11 @@ theorem accepted_execution (v : Check E) (check : A → Check E)
   have all : ∀ x ∈ groups.flatten, Certified check valid x :=
     (walk_path (E := entry ∘ observe) (X := Normalize.exit ∘ observe) (P := Certified check valid) stmt.execution).1
   obtain ⟨plain, bytes, history, endLog⟩ := recorded run
-  have same : bytes = published := outputBinding _ (by
+  have same : encode bytes = encode published := by
     change t.2 = [] ++ bytes at endLog
     rw [← List.nil_append bytes, ← endLog]
-    exact encoded.trans values.symm)
+    exact encoded.trans values.symm
   exact ⟨fun x hx => ⟨(all x hx).2, leaf x (all x hx), (certified x (all x hx)).2⟩,
-    native, stmt, key, zero, values, rows, t.1, plain, halted, same ▸ history⟩
+    native, stmt, key, zero, values, rows, t.1, bytes, plain, halted, history, same⟩
 
 end Formal.Execution

@@ -138,7 +138,7 @@ Each premise of the theorem, with the claim on this base that removes it, or "op
 | `count`, `single` | Admission path counts of Compress and Shrink. | open (fixed by the program shape) |
 | `glued`, `seam` | Consecutive leaves meet at equal full states. | open |
 | `interp` | The first Core shard starts at `boot` with commitment `image` and entry `pc`; a shard with exit flag zero halts and its state encodes the committed words. | open; `image` is not yet proved to be `programCommitment p memory` |
-| `values`, `outputBinding` | The published bytes encode to the committed words, and the encoding is injective at them. | open |
+| `values` | The published bytes encode to the committed words. | open |
 | `evaluated` | The lookup leaves of the final child are evaluated correctly. | open; `Formal.child_evaluated` (PR #241) gives it when the final child's proof is the witness of a compiled recursion program, which is not wired here |
 | `lowering.evaluated` | The same for each Core leaf `check x`. | open |
 | `lowering.openings` | PCS, WHIR and jagged openings of each leaf give an accepting shard experiment. | open |
@@ -150,7 +150,10 @@ Each premise of the theorem, with the claim on this base that removes it, or "op
 Derived, not assumed: native LogUp of the final child and of every leaf
 (`Check.native_check` on each `check x`), acceptance of every leaf, the
 program key `H (keyWords image pc)`, zero exit code, and a run from `boot`
-to a halting state that writes exactly the published bytes.
+to a halting state that writes bytes with the same encoding as the published
+bytes. No premise makes `encode` injective, so the conclusion leaves the
+alternative visible: the written bytes are the published bytes, or the two
+collide under `encode`.
 
 Answers to the review of #212:
 
@@ -158,6 +161,14 @@ Answers to the review of #212:
 2. Every leaf has its own check `check x : Check E`; the theorem applies `Check.native_check` to each leaf, so native LogUp of the root is never transferred, and "acceptance of the root gives acceptance of each `check x`" is exactly `compressSound` with `Descent`.
 3. `boot` and `image` are parameters tied to the first shard by the premise `interp.initial`; the staged instance sets `boot` to `Isa.initState p.code memory` (both PCs, zero registers, HI and LO, the loaded memory, clear trap flag), and that `image` is the commitment of `p` remains a named open premise.
 4. [Halt.lean](../../../../tests/Execution/Halt.lean) instantiates all premises at once with one real HALT row (see below); a nonempty program follows in a later step.
+5. There is no premise that `encode` is injective; the theorem concludes that the run writes bytes whose encoding equals that of the published bytes, which leaves a collision of `encode` as the visible alternative.
+
+`Sealed` and the HALT fixture still describe a halt without the sixteen
+COMMIT and COMMIT_DEFERRED_PROOFS calls that the executor makes before HALT.
+The following runtime step (`accepted_runtime` in `tests/Execution/Runtime.lean`)
+requires that suffix of 17 calls; using `ZirenDet.Syscall.halt_commits` and
+`halt_digests` for it is open.
+
 
 The staged [specialization](../../../../tests/Execution/Join.lean) reads the pre-state
 registers and memory for WRITE (2) and SYS_WRITE (4004), restricted to file
