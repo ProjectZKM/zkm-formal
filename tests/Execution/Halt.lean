@@ -1,4 +1,4 @@
-import Journal
+import Runtime
 import Experiment
 import Verifier
 import Singleton
@@ -197,6 +197,43 @@ theorem write_controls :
   intro eq
   exact one_ne_zero (congrFun eq 0)
 
+/-- Synthetic ABI data only. One real write projection followed by the
+expected syscall numbers. No receiver proof is assumed for these calls. -/
+private def testHash : HashBytes := fun _ j => BitVec.ofNat 8 j.val
+
+private def abiCall (code : Isa.W) (i : Fin 8) (value : Isa.W) : Call :=
+  (halt, {boot with gpr := fun r => if r = 2 then code else
+    if r = 4 then BitVec.ofNat 32 i.val else if r = 5 then value else 0})
+
+private def committedCalls (j : Fin 8) := abiCall 16 j (loadWord (testHash []) j)
+private def deferredCalls (j : Fin 8) := abiCall 26 j 0
+private def exampleCalls : List Call :=
+  [(halt, writing 2 3)] ++ (List.ofFn committedCalls ++ List.ofFn deferredCalls ++ [(halt,boot)])
+
+theorem runtime_controls :
+    Nonempty (Suffix testHash exampleCalls) ∧
+    stream exampleCalls = [0x22, 0x33] ∧
+    loadWord (testHash []) 0 = 0x03020100 ∧ loadWord (testHash []) 7 = 0x1f1e1d1c ∧
+    ¬ Nonempty (Suffix testHash [(halt,boot)]) ∧
+    ¬ Nonempty (Suffix testHash (exampleCalls ++ [(halt,writing 2 3)])) := by
+  let tail : Suffix testHash exampleCalls :=
+    ⟨[(halt,writing 2 3)], committedCalls, deferredCalls, (halt,boot), rfl,
+      by intro i; fin_cases i <;> decide, by intro i; fin_cases i <;> decide, rfl⟩
+  refine ⟨⟨tail⟩, tail.quiet.trans ?_, by decide, by decide, ?_, ?_⟩
+  · exact write_controls.1
+  · rintro ⟨r⟩
+    have size := r.length
+    simp only [List.length_cons, List.length_nil] at size
+    omega
+  · rintro ⟨r⟩
+    have last : (exampleCalls ++ [(halt,writing 2 3)]).getLast? = some r.halt :=
+      (congrArg List.getLast? r.order).trans (by simp)
+    have eq : (halt, writing 2 3) = r.halt := Option.some.inj (by simpa using last)
+    have stop := r.finish
+    rw [← eq] at stop
+    exact absurd stop (by decide)
+
+#print axioms ZirenDet.Sample.runtime_controls
 #print axioms ZirenDet.Sample.write_controls
 
 /-- A nonempty public write without COMMIT cannot use the empty-stream

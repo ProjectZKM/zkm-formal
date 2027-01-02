@@ -235,3 +235,46 @@ condition on the actual call sequence. The proof does not derive the behavior
 of the guest runtime from its source. The cryptographic and recursive
 assumptions above apply unchanged. The pin retains the HALT and COMMIT
 conventions of Ziren `0d7c47d` at `bf38a7e`.
+
+## Runtime-specific execution
+
+[accepted_runtime](../../../../tests/Execution/Runtime.lean) specializes
+`accepted_path` to the reviewed calling convention of
+[syscall_halt](https://github.com/ProjectZKM/Ziren/blob/bf38a7e3c4427674ecac294372bd715228900a91/crates/zkvm/entrypoint/src/syscalls/halt.rs).
+It retains the two previous statements. Its additional conclusions identify
+the last syscall, prove that it is the last ISA row, and show that its first
+argument is zero.
+
+* [Idle](../../../../tests/Execution/Idle.lean) uses the two Normalize
+  assertions for active CPU boundaries. The field sum PC + 4 determines
+  the second PC. On idle shards the lowering must show that the machine row
+  list is empty. Only their state interpretation changes. The original
+  constraints, messages and verifier challenges are preserved. This removes
+  the separate initial and adjacent delay-slot equalities. The entry PC
+  plus four must fit in the field. The shared effect history still supplies
+  the registers, memory, HI, LO and trap flag at each cut.
+* The last 17 syscall events must follow the guest ABI (the named premise
+  `runtime`, with `Suffix`). The guest library makes the sixteen commit calls
+  before HALT; the executor and the SyscallInstrs chip only refuse a halt
+  without them. `ZirenDet.Syscall.halt_digests` gives, in the halting shard,
+  one COMMIT per digest word with the public word as argument, but neither
+  their order after the last public write nor their link to the guest hash,
+  so it does not replace `Suffix`. They comprise eight
+  indexed COMMITs containing little-endian words, eight indexed deferred
+  commits and HALT. The proof reads the actual syscall pre-states, proves
+  that the suffix adds no public bytes, applies the checked COMMIT and HALT
+  row theorems, and uses Normalize field 42. Instruction fetch at address
+  zero must fail. This excludes extra CPU instructions after HALT.
+* The guest still has to establish that suffix and hash its actual stream.
+  The eight COMMIT rows and the HALT row must read the final public values.
+  The proof leaves deferred payloads unconstrained. Neither the key hash nor
+  `fields hash` is assumed injective: `accepted_runtime` concludes a
+  key-preimage collision, or the execution whose written bytes have the
+  encoding of the published bytes. Image authentication, local instruction and host effects, recursive
+  soundness and the protocol assumptions above remain external.
+
+The replay checks the reviewed guest files against the pinned Step archive.
+This detects unreviewed source changes. It gives no Rust compiler or hashing
+correctness result. The ABI fixture checks both endpoint words, public bytes,
+a missing sequence and a late write. It uses synthetic pre-states. The
+one-instruction HALT fixture instantiates the two earlier statements only.
