@@ -436,3 +436,10 @@ import Claims
 #print axioms Formal.keccak_zeta_count
 #print axioms Formal.keccak_layered
 #print axioms Formal.keccak_sponge_call_layers
+#print axioms Formal.Execution.Test.guarantee
+#print axioms Formal.Execution.Bus.guarantee
+#print axioms Formal.Execution.Check.native_check
+#print axioms Formal.Execution.Trace.verified
+#print axioms Formal.Execution.descend
+#print axioms Formal.Execution.recorded
+#print axioms Formal.Execution.accepted_execution

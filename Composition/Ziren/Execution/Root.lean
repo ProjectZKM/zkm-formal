@@ -28,11 +28,13 @@ theorem fragment {step : S → R → S → Prop} {start stop : S}
 /-- Bind the two application fields to a single published row. -/
 theorem published_fields {p q : Row F} (same : rootWords p = rootWords q) :
     (summary p).programKey = (summary q).programKey ∧
-      (summary p).committed = (summary q).committed := by
+      (summary p).committed = (summary q).committed ∧
+      (summary p).exitCode = (summary q).exitCode := by
   simp only [rootWords, List.append_assoc] at same
   obtain ⟨key, tail⟩ := List.append_inj same (by simp [slice])
-  have words := List.append_inj_left tail (by simp [slice])
-  exact ⟨List.ofFn_injective key, List.ofFn_injective words⟩
+  obtain ⟨words, rest⟩ := List.append_inj tail (by simp [slice])
+  have code := List.append_inj_left rest (by simp [slice])
+  exact ⟨List.ofFn_injective key, List.ofFn_injective words, congrFun (List.ofFn_injective code) 0⟩
 
 /-- Bind the host program image and the output encoder to *local* core
 words. Neither clause mentions the final proof or the root digest. -/
@@ -69,8 +71,9 @@ theorem execution_root (step : S → R → S → Prop)
     (interp : Interpretation valid observe witness commitment start stop image pc boot halt output) :
     Statement (frontend valid observe) H kind flag compressed out xs ∧
     (summary out).programKey = H (keyWords image pc) ∧
+    (summary out).exitCode = 0 ∧
     ∃ rows t, Run step boot rows t ∧ halt t ∧ output t = (summary out).committed := by
-  obtain ⟨stmt, ⟨x, y, hx, hy, run, cpu, entryPc, key, lastPc⟩, pinned, _, _, _⟩ :=
+  obtain ⟨stmt, ⟨x, y, hx, hy, run, cpu, entryPc, key, lastPc⟩, pinned, _, _, zero⟩ :=
     normalized_chain_root valid observe (machine step) start stop Glue H C V n k auth ver sn sa
       kind cs flag r compressed c out count single hc hs link binding d xs forest runs calls glued seam
   have tree : Tree (frontend valid observe) H C V n k (d+1) compressed xs := by
@@ -86,11 +89,11 @@ theorem execution_root (step : S → R → S → Prop)
   obtain ⟨z, hz, committedLast⟩ := pinned.2
   have eq := Option.some.inj (hz.symm.trans hy)
   subst z
-  obtain ⟨pk, values⟩ := published_fields stmt.published
+  obtain ⟨pk, values, status⟩ := published_fields stmt.published
   obtain ⟨order, steps⟩ := run
   rw [initial] at steps
   rw [code, address] at key
-  exact ⟨stmt, pk.trans key, order, stop y, steps, ends,
+  exact ⟨stmt, pk.trans key, status.trans zero, order, stop y, steps, ends,
     bytes.trans (committedLast.trans values.symm)⟩
 
 end Composition.Ziren.Execution

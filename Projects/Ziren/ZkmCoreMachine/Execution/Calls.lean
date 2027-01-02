@@ -111,6 +111,30 @@ def Inputs (p : Isa.Program) (tab : List (List F)) (xs : List (Access F (List F)
   | .inl r => Ready p tab s ∧ RowInputs tab xs init s r
   | .inr w => Enabled p u s w
 
+theorem mixed_next {p : Isa.Program} {xs : List (Access F (List F) ℕ)}
+    {init : List (Cell F (List F) ℕ)} (history : Supplies xs init)
+    (net : Network T regs shards) (env : Environment)
+    (effects : ∀ c ∈ (gather shards).calls, ∀ a, Responds (gather shards) regs c a → env.permits c a)
+    (rows : List MachineRow) (inv : Isa.State → List F → Prop)
+    (inputs : ∀ r ∈ rows, ∀ s, Represents inv s (receive r) → Inputs p T xs init (gather shards) s r)
+    (preserve : ∀ r ∈ rows, ∀ s t, Represents inv s (receive r) →
+      Legal p env (gather shards) regs s r t → inv t (send r)) :
+    ∀ r ∈ rows, ∀ s, Represents inv s (receive r) →
+      ∃ t, Legal p env (gather shards) regs s r t ∧ Represents inv t (send r) := by
+  intro r hr s rep
+  have ready := inputs r hr s rep
+  have next : ∃ t, Legal p env (gather shards) regs s r t ∧ At t (send r) := by
+    cases r with
+    | inl row =>
+      obtain ⟨pre, h⟩ := ready
+      obtain ⟨t, step, out⟩ := row_successor pre history h rep.1
+      exact ⟨t, ⟨pre.live, rep.1, step, out⟩, out⟩
+    | inr w =>
+      obtain ⟨a, proof⟩ := response net ready.2.1
+      exact ⟨_, ⟨ready, a, proof, effects _ ready.2.1 a proof, rfl⟩, finish_at proof env.memory⟩
+  obtain ⟨t, legal, out⟩ := next
+  exact ⟨t, legal, out, preserve r hr s t rep legal⟩
+
 theorem mixed_shard {p : Isa.Program} {xs : List (Access F (List F) ℕ)}
     {init : List (Cell F (List F) ℕ)} (history : Supplies xs init)
     (net : Network T regs shards) (env : Environment)
@@ -126,20 +150,9 @@ theorem mixed_shard {p : Isa.Program} {xs : List (Access F (List F) ℕ)}
         ∃ t, Lib.StateMachine.Run (Legal p env (gather shards) regs) s order t ∧
           Represents inv t (final pv) := by
   apply shard_run pv _ _ rows (Represents inv) _ balance grows
-  intro r hr s rep
-  have ready := inputs r hr s rep
-  have next : ∃ t, Legal p env (gather shards) regs s r t ∧ At t (send r) := by
-    cases r with
-    | inl row =>
-      obtain ⟨pre, h⟩ := ready
-      obtain ⟨t, step, out⟩ := row_successor pre history h rep.1
-      exact ⟨t, ⟨pre.live, rep.1, step, out⟩, out⟩
-    | inr w =>
-      obtain ⟨a, proof⟩ := response net ready.2.1
-      exact ⟨_, ⟨ready, a, proof, effects _ ready.2.1 a proof, rfl⟩, finish_at proof env.memory⟩
-  obtain ⟨t, legal, out⟩ := next
-  exact ⟨t, legal, out, preserve r hr s t rep legal⟩
+  exact mixed_next history net env effects rows inv inputs preserve
 
+#print axioms ZirenDet.Receivers.mixed_next
 #print axioms ZirenDet.Receivers.response
 #print axioms ZirenDet.Receivers.finish_at
 #print axioms ZirenDet.Receivers.mixed_shard
