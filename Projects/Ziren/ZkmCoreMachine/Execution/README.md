@@ -278,3 +278,33 @@ This detects unreviewed source changes. It gives no Rust compiler or hashing
 correctness result. The ABI fixture checks both endpoint words, public bytes,
 a missing sequence and a late write. It uses synthetic pre-states. The
 one-instruction HALT fixture instantiates the two earlier statements only.
+
+### A nonempty runtime instance
+
+[GuestExample.acceptance](../../../../tests/Execution/Guest.lean) applies
+`accepted_runtime` to a hand-assembled MIPS program. It has no hypotheses.
+The run starts at `Isa.initState` with an empty memory image. Twenty ADDIU
+instructions set the call number and index for eight COMMITs, eight deferred
+commits and a final HALT. The proof checks the decoded program, the generated
+instruction constraints, 91 register accesses, the State bus and the
+receiver network. It reconstructs the register updates at the shard
+boundaries. No instruction in this program writes RAM. The SYSCALL rows fill the
+CommitChain columns of the chip at `bf38a7e`, with the sixteen commits at
+positions 0 to 15 and the HALT row as in the checked HALT example.
+
+`determined` identifies the 37 steps, 17 call pre-states and terminal state
+of every execution of this program that reaches PC zero under the example
+environment. This gives the required suffix and public reads for the same
+execution returned by the theorem. The HALT argument and exit code are zero.
+The public write history is empty. `reject_changes` excludes swapped and
+missing calls and rejects a changed public word. The staged replay audits
+these results alongside both earlier examples.
+
+This establishes joint satisfiability in the model. The example reuses
+the test verifier, commitments and host interfaces. Its digest distinguishes
+the empty stream from nonempty streams and its deferred payloads are zero.
+It supplies a concrete register history for one shard. For arbitrary
+programs the guest suffix, actual hash, authenticated image, history at
+each cut and its correspondence to the machine, receiver effects and final
+public value routing still require independent evidence. The example gives
+no production proof or cryptographic guarantee.
