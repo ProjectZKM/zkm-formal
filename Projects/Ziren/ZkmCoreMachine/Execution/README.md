@@ -164,7 +164,8 @@ Answers to the review of #212:
 5. There is no premise that `encode` is injective; the theorem concludes that the run writes bytes whose encoding equals that of the published bytes, which leaves a collision of `encode` as the visible alternative.
 
 `Sealed` and the HALT fixture still describe a halt without the sixteen
-COMMIT and COMMIT_DEFERRED_PROOFS calls that the executor makes before HALT.
+COMMIT and COMMIT_DEFERRED_PROOFS calls that the guest library makes before HALT;
+the executor and the SyscallInstrs chip only refuse a halt without them.
 The following runtime step (`accepted_runtime` in `tests/Execution/Runtime.lean`)
 requires that suffix of 17 calls; using `ZirenDet.Syscall.halt_commits` and
 `halt_digests` for it is open.
